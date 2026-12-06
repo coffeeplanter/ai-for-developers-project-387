@@ -52,8 +52,10 @@ jobs:
         id: budget
         run: |
           PREFIX="opencode-budget-${THREAD_NUMBER}-"
-          COUNT=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
-            --jq "[ .[] | .artifacts[]? | select(.name | startswith(\"${PREFIX}\")) ] | length")
+          # gh api --paginate печатает страницы потоком JSON-объектов;
+          # jq -s собирает их в один массив и считает маркеры попыток
+          COUNT=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
+            | jq -s "[ .[] | .artifacts[]? | select(.name | startswith(\"${PREFIX}\")) ] | length")
           echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
           if [ "${COUNT}" -lt "${MAX_AGENT_RUNS_PER_PR}" ]; then
             echo "allowed=true" >> "$GITHUB_OUTPUT"
@@ -129,7 +131,8 @@ jobs:
     if: >
       always() &&
       (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request) &&
-      (needs.budget.outputs.allowed == 'false' ||
+      (needs.budget.result == 'failure' ||
+       needs.budget.outputs.allowed == 'false' ||
        needs.opencode.result == 'failure')
     runs-on: ubuntu-latest
     permissions:
@@ -141,11 +144,14 @@ jobs:
       HAS_API_KEY: ${{ secrets.OPENCODE_API_KEY != '' }}
       OPENCODE_JOB_RESULT: ${{ needs.opencode.result }}
       BUDGET_ALLOWED: ${{ needs.budget.outputs.allowed }}
+      BUDGET_RESULT: ${{ needs.budget.result }}
     steps:
       - name: Determine reason
         id: reason
         run: |
           if [ "${HAS_API_KEY}" != "true" ]; then
+            echo "reason=infra" >> "$GITHUB_OUTPUT"
+          elif [ "${BUDGET_RESULT}" = "failure" ]; then
             echo "reason=infra" >> "$GITHUB_OUTPUT"
           else
             CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
@@ -169,7 +175,7 @@ jobs:
           elif [ "$REASON" = "timeout" ]; then
             BODY="Прогон агента остановлен по тайм-ауту."
           elif [ "$REASON" = "infra" ]; then
-            BODY="Сбой подготовки: отсутствует ключ модели (секрет OPENCODE_API_KEY пуст)."
+            BODY="Сбой подготовки (инструменты или ключ модели); причину уточните по логам."
           elif [ "$REASON" = "cancelled" ]; then
             BODY="Прогон агента отменён."
           elif [ "$REASON" = "agent_failed" ]; then
