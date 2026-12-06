@@ -1,0 +1,29 @@
+name: debug-if
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dump filter inputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY_HEAD: ${{ github.event.comment.body }}
+          USER_TYPE: ${{ github.event.comment.user.type }}
+          AUTHOR_ASSOC: ${{ github.event.comment.author_association }}
+          HAS_OC: ${{ contains(github.event.comment.body, '/oc') }}
+          HAS_OPENCODE: ${{ contains(github.event.comment.body, '/opencode') }}
+          NOT_BOT: ${{ github.event.comment.user.type != 'Bot' }}
+          TRUSTED: ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) }}
+          ISSUE_NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
+          IS_PR: ${{ github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request }}
+        run: |
+          echo "event=$EVENT_NAME"
+          echo "body_head=$(echo "$COMMENT_BODY_HEAD" | head -c 80 | tr '\n' ' ')"
+          echo "user_type=$USER_TYPE"
+          echo "author_assoc=$AUTHOR_ASSOC"
+          echo "has_oc=$HAS_OC has_opencode=$HAS_OPENCODE not_bot=$NOT_BOT trusted=$TRUSTED"
+          echo "issue_num=$ISSUE_NUM is_pr=$IS_PR"
