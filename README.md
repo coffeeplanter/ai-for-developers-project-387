@@ -67,7 +67,7 @@ docker run --rm -p 8080:8080 -e PORT=8080 calendar-calls
 - **События**: `issue_comment` и `pull_request_review_comment` с `types: [created]` — агент отвечает в обсуждении issue или pull request и на комментарий к строке diff; редактирование уже существующего комментария новый прогон не запускает.
 - **Команды вызова** (mentions): `/opencode` или `/oc` в комментарии. Пример: `/oc explain this issue`.
 - **Кто может звать**: доверенные участники (`OWNER`/`MEMBER`/`COLLABORATOR`); комментарии ботов игнорируются, чтобы агент не отвечал на собственные сообщения, а недоверенные fork не получают доступ к секретам.
-- **Модель**: `opencode/deepseek-v4.1-flash` — недорогая модель для автоматических прогонов ([рекомендация Хекслета](https://help.hexlet.io/ai/opencode)); ключ лежит в секрете `OPENCODE_API_KEY`.
+- **Модель**: `opencode/deepseek-v4.1-flash-free` — бесплатная версия модели, которую [Хекслет советует](https://help.hexlet.io/ai/opencode) для автоматических прогонов (без списаний с баланса, есть дневной лимит запросов). Ключ — в секрете `OPENCODE_API_KEY`: он нужен и для бесплатных моделей. Заголовки сессий генерирует тоже бесплатная модель — `small_model` в `opencode.json`.
 - **Назначение**: разбор обращений и задач из issue (объяснить issue, оформить спецификацию скиллом `to-spec` и связанные тикеты скиллом `to-tickets`), правки кода по комментариям ревью. Скиллы из `.agents/skills/` и настройки трекера из `docs/agents/` лежат в репозитории, поэтому доступны и на свежем раннере.
 - **Где смотреть результаты**: ответ приходит комментарием от приложения `opencode-agent`, прогоны и логи — на вкладке [Actions](https://github.com/coffeeplanter/ai-for-developers-project-387/actions/workflows/opencode.yml) (workflow `opencode`).
 

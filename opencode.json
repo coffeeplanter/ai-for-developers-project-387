@@ -1,4 +1,5 @@
 {
+  "small_model": "opencode/big-pickle",
   "permission": {
     "external_directory": "deny"
   },
