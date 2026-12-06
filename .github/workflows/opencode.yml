@@ -9,11 +9,13 @@ on:
   pull_request_review_comment:
     types: [created]
 
-# Один прогон на обсуждение: новая команда в том же issue/PR останавливает
-# предыдущий запуск, разные обсуждения идут параллельно.
+# Один прогон на обсуждение: параллельные запуски в том же issue/PR
+# не пересекаются — выстраиваются в очередь. Отмены (cancel-in-progress)
+# намеренно нет: ответ агента — тоже комментарий, он создаёт новый run в той
+# же группе, и с отменой успешный прогон помечался бы «cancelled».
 concurrency:
   group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   opencode:
