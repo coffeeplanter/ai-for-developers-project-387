@@ -77,9 +77,12 @@ jobs:
 
   opencode:
     # Для issue бюджет не применяется (budget skipped); для PR работа идёт,
-    # только если бюджет допустил запуск.
+    # только если бюджет допустил запуск. always() обязателен: без него джоб
+    # со skipped-зависимостью помечается skipped без вычисления условия.
     if: >
-      (needs.budget.result == 'skipped' || needs.budget.outputs.allowed == 'true') &&
+      always() &&
+      (needs.budget.result == 'skipped' ||
+       (needs.budget.result == 'success' && needs.budget.outputs.allowed == 'true')) &&
       (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
       github.event.comment.user.type != 'Bot' &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
