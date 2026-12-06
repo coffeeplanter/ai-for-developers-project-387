@@ -1,0 +1,53 @@
+name: opencode-triage
+
+# Автотриаж новых обращений: воркфлоу запускается событием issues, инструкция
+# передаётся в prompt. Разбирает только созданные обращения (reopened не
+# дёргает).
+on:
+  issues:
+    types: [opened]
+
+# Одна очередь на обращение, без отмены (как у основного воркфлоу агента).
+concurrency:
+  group: opencode-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    # Разбираются только обращения доверенных участников (не спам из вне),
+    # не-ботов и без метки ready-for-agent: этой меткой to-tickets помечает
+    # уже подготовленные тикеты, повторный разбор им не нужен.
+    if: >
+      github.event.issue.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association) &&
+      !contains(github.event.issue.labels.*.name, 'ready-for-agent')
+    runs-on: ubuntu-latest
+    # Права как у основного воркфлоу: чтение репозитория, обмен OIDC-токена
+    # на токен GitHub App, комментарии и метки через gh в оболочке агента.
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    # На раннере некому подтверждать разрешения — прогон ограничен по времени.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run OpenCode triage
+        uses: anomalyco/opencode/github@latest
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          model: opencode/deepseek-v4.1-flash-free
+          share: "false"
+          prompt: |
+            Разбери это новое обращение пользователя по скиллу triage (вызови скилл triage и следуй ему):
+            - определи категорию и состояние, проверь по коду, не реализовано ли уже (redundancy), и нет ли отказа в .out-of-scope/;
+            - примени метки трекера (docs/agents/triage-labels.md) через gh: needs-triage, при нехватке данных — needs-info;
+            - оставь разбор комментарием в этом issue (с дисклеймером скилла triage) и конкретные вопросы к автору обращения, если данных не хватает;
+            - НЕ переводись сам в ready-for-agent, agent brief не пиши, код не меняй, PR не открывай — решение о взятии задачи остаётся за человеком в обсуждении.
