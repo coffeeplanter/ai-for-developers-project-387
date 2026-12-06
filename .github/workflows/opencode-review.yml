@@ -19,11 +19,13 @@ jobs:
   review:
     # Только ветки своего репозитория: секрет модели не доступен PR из
     # недоверенных fork. pull_request (без target) не исполняет код PR с
-    # правами базовой ветки. Ботов не фильтруем: PR агента создаётся GitHub
-    # App, фильтр по типу Bot отключил бы ревью его PR.
+    # правами базовой ветки. Скипаем только release-PR от GITHUB_TOKEN
+    # (github-actions[bot]): ревью чейнджлога тратит бюджет модели без
+    # пользы; PR агента создаётся другой App с иным логином, ревью действует.
     if: >
       github.event.pull_request.head.repo.fork == false &&
-      !github.event.pull_request.draft
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     # GITHUB_TOKEN без OIDC-обмена: чтение кода, исходного issue и согласования,
     # результатов CI, публикация комментария. Права записи изменений PR нет.
