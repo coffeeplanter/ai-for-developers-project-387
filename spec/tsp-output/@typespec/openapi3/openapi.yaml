@@ -165,6 +165,7 @@ components:
         - start
         - end
         - guestName
+        - topic
       properties:
         id:
           type: string
@@ -190,6 +191,11 @@ components:
         guestName:
           type: string
           description: Имя Гостя.
+        topic:
+          type: string
+          description: |-
+            Тема разговора — атрибут конкретной брони; пустая строка, если тема не
+            задана.
       description: |-
         Бронирование: занятый Гостем слот с выбранным типом встречи. Интервалы
         двух бронирований не пересекаются, даже для разных типов встреч.
@@ -202,6 +208,7 @@ components:
         - start
         - end
         - guestName
+        - topic
       properties:
         id:
           type: string
@@ -230,6 +237,11 @@ components:
         guestName:
           type: string
           description: Имя Гостя.
+        topic:
+          type: string
+          description: |-
+            Тема разговора; денормализованная копия темы брони, пустая строка, если
+            тема не задана.
       description: |-
         Бронирование в списке владельца: данные Booking плюс денормализованный
         заголовок типа встречи, чтобы список можно было показать одним запросом.
@@ -253,6 +265,11 @@ components:
         guestName:
           type: string
           description: 'Имя Гостя: от 1 до 100 символов после обрезки пробелов.'
+        topic:
+          type: string
+          description: |-
+            Тема разговора: опциональный однострочный текст от 0 до 200 символов
+            после обрезки пробелов; отсутствие или пустая строка означают «без темы».
       description: |-
         Данные для создания бронирования; идентификатор и конец интервала
         назначает сервер.

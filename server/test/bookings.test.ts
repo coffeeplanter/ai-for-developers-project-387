@@ -60,6 +60,7 @@ describe("POST /api/bookings", () => {
       start: "2026-12-08T06:00:00Z",
       end: "2026-12-08T06:30:00Z",
       guestName: "Илья",
+      topic: "",
     });
 
     expect(bookings.list()).toEqual([
@@ -69,6 +70,7 @@ describe("POST /api/bookings", () => {
         start: new Date("2026-12-08T06:00:00Z"),
         end: new Date("2026-12-08T06:30:00Z"),
         guestName: "Илья",
+        topic: "",
       },
     ]);
   });
@@ -201,6 +203,143 @@ describe("POST /api/bookings", () => {
     expect(response.json()).toMatchObject({ guestName: "И".repeat(100) });
   });
 
+  it("saves a trimmed topic and returns it in the created booking", async () => {
+    const bookings = createBookingStore();
+    const app = buildApp({ today: () => TODAY, bookings });
+    const eventType = await createEventTypeViaApi(app, 30);
+
+    const response = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start: "2026-12-08T06:00:00Z",
+      guestName: "Илья",
+      topic: "  Обсуждение архитектуры ИИ-агента  ",
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ topic: "Обсуждение архитектуры ИИ-агента" });
+    expect(bookings.list()).toMatchObject([{ topic: "Обсуждение архитектуры ИИ-агента" }]);
+  });
+
+  it("treats a missing, empty or whitespace-only topic as an empty topic", async () => {
+    const topics = [undefined, "", "   "];
+
+    for (const topic of topics) {
+      const app = buildApp({ today: () => TODAY });
+      const eventType = await createEventTypeViaApi(app, 30);
+
+      const response = await postBooking(app, {
+        eventTypeId: eventType.id,
+        start: "2026-12-08T06:00:00Z",
+        guestName: "Илья",
+        topic,
+      });
+
+      expect(response.statusCode, `topic: <${String(topic)}>`).toBe(201);
+      expect(response.json()).toMatchObject({ topic: "" });
+    }
+  });
+
+  it("accepts a topic of exactly 200 characters after trimming", async () => {
+    const app = buildApp({ today: () => TODAY });
+    const eventType = await createEventTypeViaApi(app, 30);
+    const topic = "Т".repeat(200);
+
+    const response = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start: "2026-12-08T06:00:00Z",
+      guestName: "Илья",
+      topic: `  ${topic}  `,
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ topic });
+  });
+
+  it("responds 400 with a message when the topic is longer than 200 characters", async () => {
+    const app = buildApp({ today: () => TODAY });
+    const eventType = await createEventTypeViaApi(app, 30);
+
+    const response = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start: "2026-12-08T06:00:00Z",
+      guestName: "Илья",
+      topic: "Т".repeat(201),
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      message: "Тема разговора должна быть строкой не длиннее 200 символов",
+    });
+  });
+
+  it("responds 400 with a message when the topic is not a string", async () => {
+    const app = buildApp({ today: () => TODAY });
+    const eventType = await createEventTypeViaApi(app, 30);
+
+    for (const topic of [42, null, true, {}]) {
+      const response = await postBooking(app, {
+        eventTypeId: eventType.id,
+        start: "2026-12-08T06:00:00Z",
+        guestName: "Илья",
+        topic,
+      });
+
+      expect(response.statusCode, `topic: <${String(topic)}>`).toBe(400);
+      expect(response.json()).toEqual({
+        message: "Тема разговора должна быть строкой не длиннее 200 символов",
+      });
+    }
+  });
+
+  it("checks the topic before the time conflict: 400 wins over 409", async () => {
+    const app = buildApp({ today: () => TODAY });
+    const eventType = await createEventTypeViaApi(app, 60);
+    const start = "2026-12-08T06:00:00Z";
+
+    const first = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start,
+      guestName: "Гость",
+    });
+    expect(first.statusCode).toBe(201);
+
+    const invalid = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start,
+      guestName: "Гость",
+      topic: "Т".repeat(201),
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toEqual({
+      message: "Тема разговора должна быть строкой не длиннее 200 символов",
+    });
+  });
+
+  it("does not attach the topic when the time conflicts: 409", async () => {
+    const app = buildApp({ today: () => TODAY });
+    const eventType = await createEventTypeViaApi(app, 60);
+    const start = "2026-12-08T06:00:00Z";
+
+    const first = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start,
+      guestName: "Первый гость",
+    });
+    expect(first.statusCode).toBe(201);
+
+    const conflict = await postBooking(app, {
+      eventTypeId: eventType.id,
+      start,
+      guestName: "Второй гость",
+      topic: "Тема, которая не должна сохраниться",
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toEqual({ message: "Это время уже занято, выберите другой слот" });
+
+    const list = await app.inject({ method: "GET", url: "/api/bookings" });
+    expect(list.json()).toMatchObject([{ guestName: "Первый гость", topic: "" }]);
+  });
+
   it("responds 400 with a message when the start is not a grid slot of the chosen type", async () => {
     const app = buildApp({ today: () => TODAY });
     // Сетка 60-минутного типа: 06:00Z, 07:00Z, … с шагом в час
@@ -315,6 +454,7 @@ describe("GET /api/bookings", () => {
       eventTypeId: intro.id,
       start: "2026-12-08T06:00:00Z",
       guestName: "Илья",
+      topic: "Обсуждение архитектуры ИИ-агента",
     });
     const consultBooking = await postBooking(app, {
       eventTypeId: consult.id,
@@ -335,6 +475,7 @@ describe("GET /api/bookings", () => {
         start: "2026-12-08T06:00:00Z",
         end: "2026-12-08T06:30:00Z",
         guestName: "Илья",
+        topic: "Обсуждение архитектуры ИИ-агента",
       },
       {
         id: expect.stringMatching(UUID_PATTERN),
@@ -343,6 +484,7 @@ describe("GET /api/bookings", () => {
         start: "2026-12-09T07:00:00Z",
         end: "2026-12-09T08:00:00Z",
         guestName: "Анна",
+        topic: "",
       },
     ]);
   });

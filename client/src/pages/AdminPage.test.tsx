@@ -113,7 +113,7 @@ describe("страница владельца", () => {
     expect(api.listBookings).toHaveBeenCalledTimes(1);
   });
 
-  it("показывает бронирования: время, тип встречи и имя гостя", async () => {
+  it("показывает бронирования: время, тип встречи, гостя и тему разговора", async () => {
     api.listEventTypes.mockResolvedValue({ data: [] });
     api.listBookings.mockResolvedValue({
       data: [
@@ -124,6 +124,7 @@ describe("страница владельца", () => {
           start: "2026-12-08T06:00:00Z",
           end: "2026-12-08T07:00:00Z",
           guestName: "Илья",
+          topic: "Обсуждение архитектуры ИИ-агента",
         },
         {
           id: "0b0b1f1e-2222-4222-8222-222222222222",
@@ -132,6 +133,7 @@ describe("страница владельца", () => {
           start: "2026-12-09T09:00:00Z",
           end: "2026-12-09T09:30:00Z",
           guestName: "Анна",
+          topic: "",
         },
       ],
     });
@@ -143,8 +145,16 @@ describe("страница владельца", () => {
     });
     expect(screen.getByText("Знакомство")).toBeTruthy();
     expect(screen.getByText("Илья")).toBeTruthy();
+    expect(screen.getByText("Обсуждение архитектуры ИИ-агента")).toBeTruthy();
     expect(screen.getByText("09.12.2026, 12:00–12:30")).toBeTruthy();
     expect(screen.getByText("Консультация")).toBeTruthy();
     expect(screen.getByText("Анна")).toBeTruthy();
+
+    const bookings = screen.getAllByRole("listitem");
+    expect(bookings).toHaveLength(2);
+    expect(bookings[0]?.textContent).toBe(
+      "08.12.2026, 09:00–10:00ЗнакомствоИльяОбсуждение архитектуры ИИ-агента",
+    );
+    expect(bookings[1]?.textContent).toBe("09.12.2026, 12:00–12:30КонсультацияАнна");
   });
 });

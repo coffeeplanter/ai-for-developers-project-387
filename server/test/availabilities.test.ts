@@ -53,6 +53,7 @@ function seedBooking(bookings: BookingStore, start: string, end: string): void {
     start: new Date(start),
     end: new Date(end),
     guestName: "Гость",
+    topic: "",
   });
 }
 

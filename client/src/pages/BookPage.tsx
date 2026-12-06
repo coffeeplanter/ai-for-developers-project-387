@@ -50,6 +50,7 @@ export function BookPage() {
   const [availabilities, setAvailabilities] = useState<AvailabilitiesState>({ status: "idle" });
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
+  const [topic, setTopic] = useState("");
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [booked, setBooked] = useState<Booking | null>(null);
@@ -146,6 +147,7 @@ export function BookPage() {
         eventTypeId: selectedEventTypeId,
         start: selectedSlot,
         guestName: trimmedName,
+        topic: topic.trim(),
       },
     });
 
@@ -175,6 +177,7 @@ export function BookPage() {
           {bookedEventType !== undefined && (
             <p className="confirmation-event-type">{bookedEventType.title}</p>
           )}
+          {booked.topic !== "" && <p className="confirmation-topic">{booked.topic}</p>}
         </section>
       ) : (
         <>
@@ -248,6 +251,15 @@ export function BookPage() {
                     type="text"
                     value={guestName}
                     onChange={(event) => setGuestName(event.target.value)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="booking-topic">Тема разговора</label>
+                  <input
+                    id="booking-topic"
+                    type="text"
+                    value={topic}
+                    onChange={(event) => setTopic(event.target.value)}
                   />
                 </div>
                 <button type="submit" disabled={submitting}>

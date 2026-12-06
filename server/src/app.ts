@@ -77,6 +77,7 @@ export function buildApp(options: BuildAppOptions = {}) {
       start: formatUtcInstant(result.booking.start),
       end: formatUtcInstant(result.booking.end),
       guestName: result.booking.guestName,
+      topic: result.booking.topic,
     });
   });
 

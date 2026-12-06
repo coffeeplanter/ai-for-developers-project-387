@@ -59,6 +59,7 @@ export async function createBooking(body: {
   eventTypeId: string;
   start: string;
   guestName: string;
+  topic?: string;
 }): Promise<void> {
   await request("/api/bookings", {
     method: "POST",
