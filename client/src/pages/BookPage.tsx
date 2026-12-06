@@ -258,6 +258,7 @@ export function BookPage() {
                   <input
                     id="booking-topic"
                     type="text"
+                    maxLength={200}
                     value={topic}
                     onChange={(event) => setTopic(event.target.value)}
                   />
