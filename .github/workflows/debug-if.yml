@@ -44,16 +44,25 @@ jobs:
         run: |
           echo "FILTER-TEST: filter part is TRUE (job ran)"
 
-  needs-test:
-    # Проверка нужной части выражения с needs
-    needs: [debug]
+  skip-source:
+    # Всегда skipped — имитация budget на issue
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Never runs
+        run: |
+          echo "should not run"
+
+  needs-skipped-test:
+    # Полная имитация opencode if: зависимость skipped + фильтр
+    needs: [skip-source]
     if: >
-      (needs.debug.result == 'skipped' || needs.debug.outputs.allowed == 'true') &&
+      (needs.skip-source.result == 'skipped' || needs.skip-source.outputs.allowed == 'true') &&
       (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
       github.event.comment.user.type != 'Bot' &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     steps:
-      - name: Needs expression passed
+      - name: Needs-skipped expression passed
         run: |
-          echo "NEEDS-TEST: full expression is TRUE (job ran)"
+          echo "NEEDS-SKIPPED-TEST: expression TRUE (job ran)"
