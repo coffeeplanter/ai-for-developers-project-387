@@ -91,7 +91,17 @@ export function createBooking(input: {
     };
   }
 
-  // 4. Слот из сетки выбранного типа в пределах окна записи, иначе 400.
+  // 4. topic — необязательная строка 0-200 символов после обрезки, иначе 400.
+  const topic = typeof raw.topic === "string" ? raw.topic.trim() : "";
+  if (raw.topic !== undefined && (typeof raw.topic !== "string" || topic.length > 200)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Тема разговора должна быть строкой не длиннее 200 символов",
+    };
+  }
+
+  // 5. Слот из сетки выбранного типа в пределах окна записи, иначе 400.
   // Сетка вычисляется без учёта занятости: пересечения с существующими
   // бронями — отдельное следующее правило.
   const gridDays = listAvailableDays({
@@ -111,7 +121,7 @@ export function createBooking(input: {
     };
   }
 
-  // 5. Интервал [start, start + длительность) не пересекается с существующими
+  // 6. Интервал [start, start + длительность) не пересекается с существующими
   // бронями (полуинтервалы: примыкание — не пересечение), иначе 409.
   const endMs = start.getTime() + eventType.durationMinutes * MINUTES_IN_MS;
   const overlapsExisting = input.bookings
@@ -121,13 +131,14 @@ export function createBooking(input: {
     return { ok: false, status: 409, message: "Это время уже занято, выберите другой слот" };
   }
 
-  // 6. Успех: серверный идентификатор, конец = начало + длительность типа.
+  // 7. Успех: серверный идентификатор, конец = начало + длительность типа.
   const booking: Booking = {
     id: randomUUID(),
     eventTypeId: eventType.id,
     start,
     end: new Date(endMs),
     guestName,
+    topic,
   };
   input.bookings.add(booking);
   return { ok: true, booking };
@@ -144,6 +155,7 @@ export interface BookingListItem {
   start: string;
   end: string;
   guestName: string;
+  topic: string;
 }
 
 /**
@@ -165,5 +177,6 @@ export function listBookingItems(input: {
       start: formatUtcInstant(booking.start),
       end: formatUtcInstant(booking.end),
       guestName: booking.guestName,
+      topic: booking.topic,
     }));
 }

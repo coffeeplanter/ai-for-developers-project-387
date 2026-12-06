@@ -8,6 +8,7 @@ export interface Booking {
   start: Date;
   end: Date;
   guestName: string;
+  topic: string;
 }
 
 /**

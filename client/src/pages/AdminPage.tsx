@@ -160,6 +160,7 @@ export function AdminPage() {
                   <p className="booking-time">{formatBookingInterval(booking)}</p>
                   <p className="booking-event-type">{booking.eventTypeTitle}</p>
                   <p className="booking-guest">{booking.guestName}</p>
+                  {booking.topic !== "" && <p className="booking-topic">{booking.topic}</p>}
                 </li>
               ))}
             </ul>
