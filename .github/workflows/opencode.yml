@@ -135,8 +135,11 @@ jobs:
        needs.budget.outputs.allowed == 'false' ||
        needs.opencode.result == 'failure')
     runs-on: ubuntu-latest
+    # Итог публикуется в обсуждение PR: для комментария к пул-реквесту правам
+    # GITHUB_TOKEN нужен pull-requests: write, одного issues: write мало (403).
     permissions:
       issues: write
+      pull-requests: write
       checks: read
     timeout-minutes: 5
     env:
@@ -183,5 +186,14 @@ jobs:
           fi
           printf '%s\n\nПричина: `%s`\nПоследний SHA: `%s`\nЛоги: %s\n\n**Нужно решение человека.**\n' \
             "$BODY" "$REASON" "$GITHUB_SHA" "$RUN_URL" > outcome.md
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${THREAD_NUMBER}/comments" \
-            -F body=@outcome.md
+          # Транзиентные 5xx от API гасим повторами: итог обязан дойти до человека
+          for attempt in 1 2 3; do
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${THREAD_NUMBER}/comments" \
+              -F body=@outcome.md; then
+              exit 0
+            fi
+            echo "публикация не удалась (попытка ${attempt}), пауза 10 секунд" >&2
+            sleep 10
+          done
+          echo "Не удалось опубликовать итог после 3 попыток" >&2
+          exit 1
