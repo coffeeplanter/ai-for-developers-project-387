@@ -63,6 +63,7 @@ Single-context: словарь в `GLOSSARY.md` в корне, решения в
 ## Правила
 
 - Коммиты по Conventional Commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`
+- Заголовки PR тоже следуют Conventional Commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`
 - Коммит реализации ссылается на закрываемый тикет: `feat: add booking form (#15)` — GitHub превращает номер в ссылку
 - Перед коммитом `mise run check` должен быть зелёным
 - Не коммитить `node_modules/`, `dist/`, файлы окружения (см. `.gitignore`)
