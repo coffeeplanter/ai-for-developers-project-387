@@ -1,0 +1,136 @@
+name: audit
+
+# Ежедневный аудит продакшена по расписанию. GitHub cron работает в UTC:
+# 17 3 * * * — это 06:17 по московскому времени. Ручной запуск доступен
+# кнопкой Run workflow (workflow_dispatch).
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+# Параллельные аудиты выстраиваются в очередь и не отменяют друг друга.
+concurrency:
+  group: audit
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Джобу не нужен GITHUB_TOKEN: только сеть, npx и артефакты Actions.
+    permissions: {}
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Warm up Render
+        run: |
+          curl --fail --silent --show-error \
+            --retry 10 --retry-delay 15 --retry-all-errors \
+            --max-time 180 \
+            "$APP_URL" > /dev/null
+
+      - name: Measure with Lighthouse
+        run: |
+          npx --yes lighthouse "$APP_URL" --output=json --output-path=lighthouse-report.json --chrome-flags="--headless=new --no-sandbox"
+
+      - name: Create educational report
+        run: |
+          cat > educational-report.json <<'EOF'
+          {
+            "educational": true,
+            "note": "Учебный отчёт с подготовленной находкой для отработки сценария аудита. Реального дефекта нет.",
+            "finding": {
+              "title": "Подключение шрифта задерживает первую отрисовку текста",
+              "description": "Учебный сценарий: кастомный шрифт подключён без font-display: swap, из-за чего метрика First Contentful Paint занижена — текст не отрисовывается, пока шрифт не загрузится.",
+              "proposed_action": "Добавить font-display: swap (или перейти на системный шрифт) и подтвердить эффект повторным аудитом."
+            }
+          }
+          EOF
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-report-${{ github.run_id }}
+          path: |
+            lighthouse-report.json
+            educational-report.json
+          retention-days: 30
+
+  agent:
+    needs: [collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Отчёты скачиваются в gitignored-каталог: рабочая копия остаётся чистой,
+      # и экшен OpenCode после хода агента не находит изменений (repo-события
+      # schedule/workflow_dispatch иначе получают автоматический коммит,
+      # ветку и PR с отчётами на каждом прогоне).
+      - name: Download audit report
+        uses: actions/download-artifact@v4
+        with:
+          name: audit-report-${{ github.run_id }}
+          path: .audit
+
+      - name: Run OpenCode audit
+        uses: anomalyco/opencode/github@latest
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          model: opencode/deepseek-v4.1-flash-free
+          share: "false"
+          prompt: |
+            Ты — агент регулярного аудита приложения. В gitignored-каталоге
+            .audit лежат отчёты этого прогона: lighthouse-report.json и
+            educational-report.json. Ничего не коммить и не пушить и не
+            создавай файлов вне .audit: отчёты существуют только в артефактах
+            прогона.
+
+            Прогон аудита: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Имя артефакта: audit-report-${{ github.run_id }}
+
+            1. Разбери lighthouse-report.json. Значимые реальные проблемы — это
+               performance score ниже 75, accessibility score ниже 90, ошибки
+               консоли и проваленные аудиты. Если таких проблем нет, возьми
+               учебную находку из educational-report.json (поле finding).
+            2. Дедуп: выполни gh issue list --label audit --state open. Если
+               открытый issue по той же проблеме уже есть, новый НЕ создавай и
+               одинаковый комментарий НЕ повторяй; в итог впиши ссылку на
+               существующий issue.
+            3. Новая находка: открой issue через gh issue create. В заголовке —
+               суть проблемы; в теле — суть проблемы, предлагаемое действие,
+               ссылка на прогон и имя артефакта из окружения выше (связь с
+               отчётом). Метки: audit — всегда; educational — только если
+               находка взята из учебного отчёта.
+            4. Итог — находка или её отсутствие и что сделано с issue — сохрани
+               в markdown-файл .audit/conclusion.md: его опубликует в summary
+               прогона следующий шаг воркфлоу. Ссылку на прогон и имя артефакта
+               воркфлоу добавит сам — не дублируй.
+
+      # Итог в summary публикует воркфлоу, а не агент: GITHUB_STEP_SUMMARY
+      # лежит вне checkout, и с "external_directory": "deny" в opencode.json
+      # запись агента туда ненадёжна. Ссылка на прогон добавляется здесь же —
+      # артефакты истекают, прогон остаётся.
+      - name: Publish audit conclusion
+        if: always()
+        run: |
+          {
+            if [ -s .audit/conclusion.md ]; then
+              cat .audit/conclusion.md
+            else
+              echo 'Агент не оставил итога; детали — в логе шага Run OpenCode audit.'
+            fi
+            echo
+            echo 'Прогон: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+            echo 'Артефакт: audit-report-${{ github.run_id }} (хранится 30 дней)'
+          } >> "$GITHUB_STEP_SUMMARY"
