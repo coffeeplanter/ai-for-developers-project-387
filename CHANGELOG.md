@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0 (2026-12-06)
+
+
+### Features
+
+* add conversation topic to bookings ([#6](https://github.com/coffeeplanter/ai-for-developers-project-387/issues/6), [#7](https://github.com/coffeeplanter/ai-for-developers-project-387/issues/7)) ([03f8c1a](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/03f8c1a7543a95369a0d9d419c8559a6935f4bb8))
+* тема разговора при бронировании и в списке записей ([#6](https://github.com/coffeeplanter/ai-for-developers-project-387/issues/6), [#7](https://github.com/coffeeplanter/ai-for-developers-project-387/issues/7)) ([0806756](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/080675665978b751c474818e049f37e02da037fe))
+
+
+### Bug Fixes
+
+* cap topic input length ([394223e](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/394223e38cbd4ed6f1e5fd9eecaa65131aa4d092))
+* count budget artifacts via jq stream and report infra failures ([44fbf5c](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/44fbf5ca6e1a6786b53a4d305ee788fde4f91535))
+* evaluate opencode job condition when budget skipped ([5ac3aa7](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/5ac3aa70d33894d561669f979dcc40faae5f63e6))
+* report PR comments require pull-requests write ([af8e318](https://github.com/coffeeplanter/ai-for-developers-project-387/commit/af8e318545a541c8ee968ed607586f88a7fce570))
+
 ## [1.1.0](https://github.com/coffeeplanter/ai-for-developers-project-386/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 
