@@ -71,10 +71,15 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Отчёты скачиваются в gitignored-каталог: рабочая копия остаётся чистой,
+      # и экшен OpenCode после хода агента не находит изменений (repo-события
+      # schedule/workflow_dispatch иначе получают автоматический коммит,
+      # ветку и PR с отчётами на каждом прогоне).
       - name: Download audit report
         uses: actions/download-artifact@v4
         with:
           name: audit-report-${{ github.run_id }}
+          path: .audit
 
       - name: Run OpenCode audit
         uses: anomalyco/opencode/github@latest
@@ -85,27 +90,47 @@ jobs:
           model: opencode/deepseek-v4.1-flash-free
           share: "false"
           prompt: |
-            Ты — агент регулярного аудита приложения. В текущем каталоге лежат
-            отчёты прогона: lighthouse-report.json и educational-report.json.
-            Ничего не коммить и не пушить: отчёты существуют только в артефактах
+            Ты — агент регулярного аудита приложения. В gitignored-каталоге
+            .audit лежат отчёты этого прогона: lighthouse-report.json и
+            educational-report.json. Ничего не коммить и не пушить и не
+            создавай файлов вне .audit: отчёты существуют только в артефактах
             прогона.
+
+            Прогон аудита: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Имя артефакта: audit-report-${{ github.run_id }}
 
             1. Разбери lighthouse-report.json. Значимые реальные проблемы — это
                performance score ниже 75, accessibility score ниже 90, ошибки
                консоли и проваленные аудиты. Если таких проблем нет, возьми
                учебную находку из educational-report.json (поле finding).
-            2. Итог — находку или её отсутствие — вместе со ссылкой на прогон
-               ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
-               допиши в $GITHUB_STEP_SUMMARY. Ссылка должна быть именно на
-               прогон, а не только на артефакт: артефакты истекают. Если
-               переменная недоступна, выведи итог в лог шага.
-            3. Дедуп: выполни gh issue list --label audit --state open. Если
+            2. Дедуп: выполни gh issue list --label audit --state open. Если
                открытый issue по той же проблеме уже есть, новый НЕ создавай и
-               одинаковый комментарий НЕ повторяй; отметь в summary, что дубль
-               не создан.
-            4. Новая находка: открой issue через gh issue create. В заголовке —
+               одинаковый комментарий НЕ повторяй; в итог впиши ссылку на
+               существующий issue.
+            3. Новая находка: открой issue через gh issue create. В заголовке —
                суть проблемы; в теле — суть проблемы, предлагаемое действие,
-               ссылка на прогон и имя артефакта audit-report-${GITHUB_RUN_ID}
-               (связь с отчётом). Метки: audit — всегда; educational —
-               только если находка взята из учебного отчёта.
-            5. Ничего не коммить и не пушить.
+               ссылка на прогон и имя артефакта из окружения выше (связь с
+               отчётом). Метки: audit — всегда; educational — только если
+               находка взята из учебного отчёта.
+            4. Итог — находка или её отсутствие и что сделано с issue — сохрани
+               в markdown-файл .audit/conclusion.md: его опубликует в summary
+               прогона следующий шаг воркфлоу. Ссылку на прогон и имя артефакта
+               воркфлоу добавит сам — не дублируй.
+
+      # Итог в summary публикует воркфлоу, а не агент: GITHUB_STEP_SUMMARY
+      # лежит вне checkout, и с "external_directory": "deny" в opencode.json
+      # запись агента туда ненадёжна. Ссылка на прогон добавляется здесь же —
+      # артефакты истекают, прогон остаётся.
+      - name: Publish audit conclusion
+        if: always()
+        run: |
+          {
+            if [ -s .audit/conclusion.md ]; then
+              cat .audit/conclusion.md
+            else
+              echo 'Агент не оставил итога; детали — в логе шага Run OpenCode audit.'
+            fi
+            echo
+            echo 'Прогон: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+            echo 'Артефакт: audit-report-${{ github.run_id }} (хранится 30 дней)'
+          } >> "$GITHUB_STEP_SUMMARY"
