@@ -20,7 +20,7 @@
 - Backend: Node.js + TypeScript + Fastify
 - Frontend: React + Vite + TypeScript
 - Тесты: Vitest (unit), Playwright (браузерные сценарии); линтер: Oxlint; форматтер: oxfmt; поиск мёртвого кода: Knip
-- Окружение: mise (инструменты, задачи, daemons), hk (git-хуки), GitHub Actions (CI)
+- Окружение: mise (инструменты, задачи, daemons), hk (git-хуки), GitHub Actions (CI и агент OpenCode)
 - API-контракт Design First: TypeSpec → OpenAPI → сгенерированный SDK (`mise run spec`)
 - Продакшен: единый процесс на Fastify (API + собранный фронтенд с SPA-фоллбэком), Docker-образ (multi-stage)
 
@@ -59,6 +59,19 @@ docker run --rm -p 8080:8080 -e PORT=8080 calendar-calls
 Приложение опубликовано: <https://calendar-calls-rbr3.onrender.com> — веб-сервис [Render](https://render.com/), собираемый из Docker-образа репозитория и слушающий `PORT`.
 
 Управление деплоем — через [MCP-сервер Render](https://render.com/docs/mcp-server). Проектный шаблон подключения — `opencode.json` в корне репозитория: remote-сервер `https://mcp.render.com/mcp`, авторизация OAuth в браузере при первом использовании. Секреты в репозитории не хранятся: при необходимости API-ключ передаётся переменной окружения `RENDER_API_KEY` и держится вне Git.
+
+## Агент OpenCode в GitHub
+
+Воркфлоу `.github/workflows/opencode.yml` вызывает агента [OpenCode](https://opencode.ai) из комментариев — работает на раннере GitHub Actions, как [документирует OpenCode](https://opencode.ai/docs/github/).
+
+- **События**: `issue_comment` и `pull_request_review_comment` с `types: [created]` — агент отвечает в обсуждении issue или pull request и на комментарий к строке diff; редактирование уже существующего комментария новый прогон не запускает.
+- **Команды вызова** (mentions): `/opencode` или `/oc` в комментарии. Пример: `/oc explain this issue`.
+- **Кто может звать**: доверенные участники (`OWNER`/`MEMBER`/`COLLABORATOR`); комментарии ботов игнорируются, чтобы агент не отвечал на собственные сообщения, а недоверенные fork не получают доступ к секретам.
+- **Модель**: `opencode/deepseek-v4.1-flash` — недорогая модель для автоматических прогонов ([рекомендация Хекслета](https://help.hexlet.io/ai/opencode)); ключ лежит в секрете `OPENCODE_API_KEY`.
+- **Назначение**: разбор обращений и задач из issue (объяснить issue, оформить спецификацию скиллом `to-spec` и связанные тикеты скиллом `to-tickets`), правки кода по комментариям ревью. Скиллы из `.agents/skills/` и настройки трекера из `docs/agents/` лежат в репозитории, поэтому доступны и на свежем раннере.
+- **Где смотреть результаты**: ответ приходит комментарием от приложения `opencode-agent`, прогоны и логи — на вкладке [Actions](https://github.com/coffeeplanter/ai-for-developers-project-387/actions/workflows/opencode.yml) (workflow `opencode`).
+
+Авторизация — стандартный режим OpenCode: в репозиторий установлен [GitHub App opencode-agent](https://github.com/apps/opencode-agent), воркфлоу обменивает OIDC-токен на токен приложения (`id-token: write`) — этим токеном агент комментирует и работает с git. Права минимальны: `contents: read`, `id-token: write`, `issues: write` (через переменную `GH_TOKEN` скиллы публикуют спецификации и тикеты). Прогон ограничен `timeout-minutes: 30` и `concurrency` по номеру issue/PR — новая команда в том же обсуждении останавливает предыдущий запуск. Выходить за пределы репозитория агенту запрещено: `"external_directory": "deny"` в `opencode.json` (на раннере некому подтвердить такое разрешение).
 
 ## Хранение данных
 

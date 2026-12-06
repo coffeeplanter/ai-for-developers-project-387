@@ -1,4 +1,7 @@
 {
+  "permission": {
+    "external_directory": "deny"
+  },
   "mcp": {
     "render": {
       "type": "remote",

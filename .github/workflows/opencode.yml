@@ -1,0 +1,66 @@
+name: opencode
+
+# Интерактивный вызов агента OpenCode из комментариев. События ограничены
+# types: [created]: ответ агента редактированием собственного комментария
+# нового запуска не порождает.
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+# Один прогон на обсуждение: новая команда в том же issue/PR останавливает
+# предыдущий запуск, разные обсуждения идут параллельно.
+concurrency:
+  group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  opencode:
+    # Работу запускает только команда в тексте комментария от доверенного
+    # участника. Комментарии ботов игнорируются, чтобы агент не отвечал на
+    # собственные сообщения; авторам вне OWNER/MEMBER/COLLABORATOR (в том
+    # числе из недоверенных fork) секреты не доступны.
+    if: |
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    # Права стандартного режима OpenCode: contents: read — чтение репозитория,
+    # id-token: write — обмен OIDC-токена на токен GitHub App (этим токеном
+    # агент пишет комментарии и работает с git), issues: write — публикация
+    # ответов, спецификаций и тикетов через gh в оболочке агента. Для остальных
+    # операций права не выдаются.
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    # На раннере некому отвечать на запросы разрешений, поэтому прогон жёстко
+    # ограничен по времени.
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          # push выполняется токеном GitHub App, поэтому креды GITHUB_TOKEN
+          # в git не сохраняются
+          persist-credentials: false
+
+      - name: Run OpenCode
+        uses: anomalyco/opencode/github@latest
+        env:
+          # Ключ провайдера моделей opencode/*: выпускается в
+          # https://opencode.ai/console (Account → Personal API keys)
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          # Токен для gh CLI в оболочке агента: скиллы to-spec и to-tickets
+          # читают и публикуют GitHub Issues
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Дешёвая модель для автоматических прогонов (рекомендация Хекслета);
+          # провайдер opencode → ключ в секрете OPENCODE_API_KEY
+          model: opencode/deepseek-v4.1-flash
+          # Команды вызова записаны явно и совпадают с набором по умолчанию
+          mentions: "/opencode,/oc"
+          # Не публиковать ссылку на сессию с обсуждением
+          share: "false"
