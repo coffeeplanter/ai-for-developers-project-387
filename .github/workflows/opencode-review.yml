@@ -1,0 +1,100 @@
+name: opencode-review
+
+# Авторевью изменений PR. Отдельный сценарий от интерактивного агента
+# (opencode.yml): авторевью не продолжает сессию реализации и не правит код —
+# замечания публикует комментарием, решение за человеком. Событие — изменение
+# PR (opened/synchronize), комментарий автора ревью сам запуск не вызывает,
+# поэтому цепочки ревью и правок не зацикливаются.
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+# Новая версия PR отменяет устаревшее ревью того же PR: после пуша замечания
+# должны соответствовать свежему диффу.
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Только ветки своего репозитория: секрет модели не доступен PR из
+    # недоверенных fork. pull_request (без target) не исполняет код PR с
+    # правами базовой ветки. Ботов не фильтруем: PR агента создаётся GitHub
+    # App, фильтр по типу Bot отключил бы ревью его PR.
+    if: >
+      github.event.pull_request.head.repo.fork == false &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    # GITHUB_TOKEN без OIDC-обмена: чтение кода, исходного issue и согласования,
+    # результатов CI, публикация комментария. Права записи изменений PR нет.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+      actions: read
+      checks: read
+      statuses: read
+    timeout-minutes: 15
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          # Точный head SHA PR: без ref это временный merge-коммит
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Collect review prompt
+        run: |
+          cat > review-prompt.md <<'PROMPT'
+          Ты — независимый ревьюер этого pull request. Твоя задача — оставить
+          ревью замечаниями в GitHub: НЕ правь код, не коммить, не открывай новых
+          PR; локально создай только файл review-output.md с текстом ревью.
+
+          Сверься по ссылкам из описания PR: исходным обращением, спецификацией,
+          тикетами и комментарием согласования человека (читай их через gh).
+          Если ссылки недоступны или изменение выходит за согласованный объём —
+          прямо отметь этот пробел в ревью.
+
+          Дифф с веткой: git diff origin/main...HEAD (ветка уже склонирована).
+          Состояние CI: gh pr checks или REST API statuses/check-runs.
+
+          Критерии ревью проекта (REVIEW.md) приложены ниже. Замечание обязано
+          содержать файл, строку, условия ошибки и её последствие; проверяй
+          соответствие спецификации, сценарии (основной, негативный, соседний),
+          контракт TypeSpec/артефакты, валидацию и гонки по критериям. Не
+          повторяй вывод линтера (форматирование проверяет CI). Если
+          подтверждённых дефектов нет — так и напиши прямо, без выдуманных
+          замечаний. Отвечай по-русски.
+
+          В конце сохрани итоговый текст ревью (markdown) в файл
+          review-output.md в корне репозитория.
+
+          ## REVIEW.md — критерии проекта
+
+          PROMPT
+          cat REVIEW.md >> review-prompt.md
+
+      - name: Install OpenCode CLI
+        run: curl -fsSL https://opencode.ai/install | bash
+
+      - name: Run OpenCode review
+        run: |
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" run \
+            --model opencode/deepseek-v4.1-flash-free \
+            "$(cat review-prompt.md)"
+
+      - name: Publish review comment
+        run: |
+          if [ ! -s review-output.md ]; then
+            echo "Ревью-файл пуст — публикация невозможна" >&2
+            exit 1
+          fi
+          gh pr comment "$PR_NUMBER" --body-file review-output.md \
+            --repo "$GITHUB_REPOSITORY"

@@ -1,52 +1,107 @@
 name: opencode
 
 # Интерактивный вызов агента OpenCode из комментариев. События ограничены
-# types: [created]: ответ агента редактированием собственного комментария
-# нового запуска не порождает.
+# types: [created]: редактирование уже существующего комментария новый прогон
+# не порождает.
 on:
   issue_comment:
     types: [created]
   pull_request_review_comment:
     types: [created]
 
-# Один прогон на обсуждение: параллельные запуски в том же issue/PR
-# не пересекаются — выстраиваются в очередь. Отмены (cancel-in-progress)
-# намеренно нет: ответ агента — тоже комментарий, он создаёт новый run в той
-# же группе, и с отменой успешный прогон помечался бы «cancelled».
+# Одна очередь на обсуждение (issue или PR), без отмены: ответ агента — тоже
+# комментарий, и с отменой успешный финализирующийся прогон помечался бы
+# «cancelled». События изменения PR (open/push) слушает отдельный воркфлоу
+# авторевью opencode-review.yml.
 concurrency:
   group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
+# Обсуждение: issue или PR (для pull_request_review_comment payload.issue нет).
+# Предел человеко-запусков агента в одном PR: попытка резервируется до вызова
+# модели и расходуется также отменой, таймаутом и Re-run.
+env:
+  THREAD_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+  MAX_AGENT_RUNS_PER_PR: "3"
+
 jobs:
-  opencode:
-    # Работу запускает только команда в тексте комментария от доверенного
-    # участника. Комментарии ботов игнорируются, чтобы агент не отвечал на
-    # собственные сообщения; авторам вне OWNER/MEMBER/COLLABORATOR (в том
-    # числе из недоверенных fork) секреты не доступны.
-    if: |
+  # Бюджет проверяется ДО вызова модели и хранится в артефактах Actions —
+  # источник, который токен джоба агента (без права actions) переписать не
+  # может. Считаются только допущенные запуски: попытка закрепляется отдельным
+  # артефактом opencode-budget-<PR>-<run>-<attempt>; skipped-прогоны попыток
+  # не резервируют.
+  budget:
+    # Бюджет только для PR; фильтр доверенного автора повторяет основной
+    if: >
+      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request) &&
       (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
       github.event.comment.user.type != 'Bot' &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      allowed: ${{ steps.budget.outputs.allowed }}
+      count: ${{ steps.budget.outputs.count }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Count reserved agent runs for this PR
+        id: budget
+        run: |
+          PREFIX="opencode-budget-${THREAD_NUMBER}-"
+          COUNT=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
+            --jq "[ .[] | .artifacts[]? | select(.name | startswith(\"${PREFIX}\")) ] | length")
+          echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+          if [ "${COUNT}" -lt "${MAX_AGENT_RUNS_PER_PR}" ]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Reserve this run attempt
+        if: steps.budget.outputs.allowed == 'true'
+        run: |
+          printf 'thread=%s\nrun=%s\nattempt=%s\nsha=%s\n' \
+            "$THREAD_NUMBER" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > attempt.txt
+
+      - name: Upload attempt marker
+        if: steps.budget.outputs.allowed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-budget-${{ env.THREAD_NUMBER }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: attempt.txt
+          retention-days: 90
+
+  opencode:
+    # Для issue бюджет не применяется (budget skipped); для PR работа идёт,
+    # только если бюджет допустил запуск.
+    if: >
+      (needs.budget.result == 'skipped' || needs.budget.outputs.allowed == 'true') &&
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    needs: [budget]
+    runs-on: ubuntu-latest
     # Права стандартного режима OpenCode: contents: read — чтение репозитория,
     # id-token: write — обмен OIDC-токена на токен GitHub App (этим токеном
-    # агент пишет комментарии и работает с git), issues: write — публикация
-    # ответов, спецификаций и тикетов через gh в оболочке агента. Для остальных
-    # операций права не выдаются.
+    # агент комментирует и работает с git), issues: write — публикация
+    # ответов, спецификаций и тикетов через gh в оболочке агента. Права на
+    # actions не выдаются: счётчик бюджета агенту недоступен для записи.
     permissions:
       contents: read
       id-token: write
       issues: write
-    # На раннере некому отвечать на запросы разрешений, поэтому прогон жёстко
-    # ограничен по времени.
     timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
-          # push выполняется токеном GitHub App, поэтому креды GITHUB_TOKEN
-          # в git не сохраняются
+          # push выполняется токеном GitHub App, креды GITHUB_TOKEN в git
+          # не сохраняются
           persist-credentials: false
 
       - name: Run OpenCode
@@ -59,12 +114,65 @@ jobs:
           # читают и публикуют GitHub Issues
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # Бесплатная версия модели, которую Хекслет советует для
-          # автоматических прогонов (суффикс -free; без списаний с баланса,
-          # действует дневной лимит запросов). Провайдер opencode → ключ
-          # в секрете OPENCODE_API_KEY (нужен и для бесплатных моделей)
           model: opencode/deepseek-v4.1-flash-free
-          # Команды вызова записаны явно и совпадают с набором по умолчанию
           mentions: "/opencode,/oc"
-          # Не публиковать ссылку на сессию с обсуждением
           share: "false"
+
+  # Итог без модели: публикует причину, последний SHA и ссылку на логи,
+  # когда агент в PR не был запущен или не завершился успешно. Следующее
+  # действие выбирает человек.
+  report:
+    needs: [budget, opencode]
+    if: >
+      always() &&
+      (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request) &&
+      (needs.budget.outputs.allowed == 'false' ||
+       needs.opencode.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      checks: read
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      HAS_API_KEY: ${{ secrets.OPENCODE_API_KEY != '' }}
+      OPENCODE_JOB_RESULT: ${{ needs.opencode.result }}
+      BUDGET_ALLOWED: ${{ needs.budget.outputs.allowed }}
+    steps:
+      - name: Determine reason
+        id: reason
+        run: |
+          if [ "${HAS_API_KEY}" != "true" ]; then
+            echo "reason=infra" >> "$GITHUB_OUTPUT"
+          else
+            CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              --jq ".check_runs[] | select(.details_url | contains(\"/runs/${GITHUB_RUN_ID}/\")) | .conclusion" \
+              | head -n1)
+            if [ "$CONCLUSION" = "timed_out" ]; then
+              echo "reason=timeout" >> "$GITHUB_OUTPUT"
+            elif [ "${BUDGET_ALLOWED}" = "false" ]; then
+              echo "reason=limit_exhausted" >> "$GITHUB_OUTPUT"
+            else
+              echo "reason=agent_failed" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Publish outcome
+        run: |
+          REASON="${{ steps.reason.outputs.reason }}"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$REASON" = "limit_exhausted" ]; then
+            BODY="Бюджет запусков агента в этом PR исчерпан (${MAX_AGENT_RUNS_PER_PR} попытки)."
+          elif [ "$REASON" = "timeout" ]; then
+            BODY="Прогон агента остановлен по тайм-ауту."
+          elif [ "$REASON" = "infra" ]; then
+            BODY="Сбой подготовки: отсутствует ключ модели (секрет OPENCODE_API_KEY пуст)."
+          elif [ "$REASON" = "cancelled" ]; then
+            BODY="Прогон агента отменён."
+          elif [ "$REASON" = "agent_failed" ]; then
+            BODY="Прогон агента завершился ошибкой (agent_failed); причину уточните по логам."
+          fi
+          printf '%s\n\nПричина: `%s`\nПоследний SHA: `%s`\nЛоги: %s\n\n**Нужно решение человека.**\n' \
+            "$BODY" "$REASON" "$GITHUB_SHA" "$RUN_URL" > outcome.md
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/issues/${THREAD_NUMBER}/comments" \
+            -F body=@outcome.md

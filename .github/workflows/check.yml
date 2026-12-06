@@ -1,7 +1,9 @@
 name: check
 
 on:
-  - push
+  push:
+    branches: [main]
+  pull_request:
 
 jobs:
   check:
@@ -19,3 +21,42 @@ jobs:
         run: git diff --exit-code
       - name: Run checks
         run: mise run check
+
+  # Независимая браузерная проверка PR из точного head SHA (не merge-коммит):
+  # основной и соседний сценарии согласованной спецификации. Секрета модели нет.
+  # Playwright trace включается явно (--trace on): артефакт остаётся и для
+  # успешного прогона и вместе с проверенным SHA служит свидетельством версии.
+  browser-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Record checked SHA
+        run: git rev-parse HEAD | tee checked-sha.txt
+      - name: Install mise with tools
+        uses: jdx/mise-action@v2
+      - name: Install dependencies
+        run: mise run deps
+      - name: Run browser scenarios with trace
+        run: |
+          npx playwright test --trace on
+          echo "PASS" > browser-check-result.txt
+      - name: Record failure
+        if: failure()
+        run: echo "FAIL" > browser-check-result.txt
+      - name: Upload evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-check-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            checked-sha.txt
+            browser-check-result.txt
+            test-results/
+          if-no-files-found: error
+          retention-days: 30
