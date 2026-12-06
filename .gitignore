@@ -12,3 +12,7 @@ coverage/
 # Playwright artifacts
 test-results/
 playwright-report/
+
+# Отчёты регулярного аудита (audit.yml): скачиваются из артефактов прогона
+# для разбора агентом и в коммиты не попадают
+.audit/
