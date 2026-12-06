@@ -7,8 +7,11 @@ on:
 jobs:
   debug:
     runs-on: ubuntu-latest
+    outputs:
+      allowed: ${{ steps.dump.outputs.allowed }}
     steps:
       - name: Dump filter inputs
+        id: dump
         env:
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_BODY_HEAD: ${{ github.event.comment.body }}
@@ -27,3 +30,28 @@ jobs:
           echo "author_assoc=$AUTHOR_ASSOC"
           echo "has_oc=$HAS_OC has_opencode=$HAS_OPENCODE not_bot=$NOT_BOT trusted=$TRUSTED"
           echo "issue_num=$ISSUE_NUM is_pr=$IS_PR"
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
+
+  filter-test:
+    # Копия pessoas opencode-job if без needs-части
+    if: >
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Filter passed
+        run: echo "FILTER-TEST: filter part is TRUE (job ran)"
+
+  needs-test:
+    # Проверка нужной части выражения с needs
+    needs: [debug]
+    if: >
+      (needs.debug.result == 'skipped' || needs.debug.outputs.allowed == 'true') &&
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode')) &&
+      github.event.comment.user.type != 'Bot' &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Needs expression passed
+        run: echo "NEEDS-TEST: full expression is TRUE (job ran)"
