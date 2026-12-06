@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.mise.local.toml
+
+# Playwright artifacts
+test-results/
+playwright-report/

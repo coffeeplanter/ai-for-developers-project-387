@@ -1,0 +1,46 @@
+min_version = "2026.11.3"
+
+[settings]
+experimental = true
+# sigstore TUF (tuf-repo-cdn.sigstore.dev) is unreachable from this network,
+# so GitHub artifact attestations cannot be verified; checksums still are.
+aqua.github_attestations = false
+
+[tools]
+node = "26"
+gh = "2.106.1"
+hk = "2.13.0"
+pitchfork = "2.36.0"
+
+[tasks.deps]
+description = "Install npm dependencies and Playwright browsers"
+run = "npm install && npx playwright install --with-deps chromium"
+
+[tasks.e2e]
+description = "Run browser e2e scenarios (Playwright)"
+run = "npm run e2e"
+
+[tasks.check]
+description = "Run all checks: format, lint, types, tests, knip, e2e"
+run = "npm run check"
+
+[tasks.format]
+description = "Format code with oxfmt"
+run = "npm run format"
+
+[tasks.spec]
+description = "Generate OpenAPI from TypeSpec and rebuild the client SDK"
+run = "npm run spec"
+
+[tasks.dev]
+description = "Start dev servers (server :3000, client :5173)"
+daemons = ["server", "client"]
+run = "echo 'server: http://localhost:3000  client: http://localhost:5173'"
+
+[daemons.server]
+run = "exec npm run dev:server"
+ready_port = 3000
+
+[daemons.client]
+run = "exec npm run dev:client"
+ready_port = 5173

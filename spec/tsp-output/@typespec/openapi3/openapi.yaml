@@ -1,0 +1,314 @@
+openapi: 3.0.0
+info:
+  title: Календарь звонков
+  version: 0.0.0
+tags: []
+paths:
+  /api/availabilities:
+    get:
+      operationId: listAvailabilities
+      description: |-
+        Возвращает свободные слоты на окно записи: 14 календарных дней, начиная
+        с завтрашнего, по рабочим часам 09:00–18:00 Europe/Moscow. Дни без
+        свободных слотов в ответ не включаются.
+      parameters:
+        - name: eventTypeId
+          in: query
+          required: true
+          description: Идентификатор выбранного типа встречи; несуществующий — 404.
+          schema:
+            type: string
+            format: uuid
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AvailabilityDay'
+        '404':
+          description: 'Тип встречи не найден: 404 с сообщением об ошибке.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/bookings:
+    post:
+      operationId: createBooking
+      description: |-
+        Создаёт бронирование на слот выбранного типа встречи: слот должен быть
+        из календаря доступных слотов этого типа, а интервал не должен
+        пересекаться с существующими бронированиями.
+      parameters: []
+      responses:
+        '201':
+          description: 'Успешное создание: 201 с созданным бронированием.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          description: 'Нарушены правила полей запроса: 400 с сообщением об ошибке.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 'Тип встречи не найден: 404 с сообщением об ошибке.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: 'Выбранное время уже занято другим бронированием: 409 с сообщением об ошибке.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+    get:
+      operationId: listBookings
+      description: |-
+        Возвращает все бронирования одним списком, отсортированным по началу
+        по возрастанию; заголовок типа встречи денормализован в каждый элемент.
+        Брони не фильтруются по времени: окно записи начинается с завтрашнего
+        дня, поэтому все существующие брони предстоящие.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookingListItem'
+  /api/event-types:
+    get:
+      operationId: listEventTypes
+      description: Возвращает список типов встреч; на чистом состоянии — пустой массив.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventType'
+    post:
+      operationId: createEventType
+      description: Создаёт тип встречи и возвращает созданную сущность с серверным идентификатором.
+      parameters: []
+      responses:
+        '201':
+          description: 'Успешное создание: 201 с созданным типом встречи.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventType'
+        '400':
+          description: 'Нарушены правила полей запроса: 400 с сообщением об ошибке.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventTypeRequest'
+components:
+  schemas:
+    ApiError:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: Человекочитаемое описание ошибки.
+      description: 'Тело любой ошибки API: человекочитаемое сообщение.'
+    AvailabilityDay:
+      type: object
+      required:
+        - date
+        - slots
+      properties:
+        date:
+          type: string
+          format: date
+          description: Календарная дата в Europe/Moscow, формат YYYY-MM-DD.
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+          description: |-
+            Свободные слоты дня: старты от начала рабочих часов с шагом длительности
+            выбранного типа встречи; слот целиком помещается в рабочие часы.
+      description: День окна записи и его свободные слоты.
+    Booking:
+      type: object
+      required:
+        - id
+        - eventTypeId
+        - start
+        - end
+        - guestName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор бронирования; генерируется сервером.
+          readOnly: true
+        eventTypeId:
+          type: string
+          format: uuid
+          description: Идентификатор типа встречи, на который записался Гость.
+        start:
+          type: string
+          format: date-time
+          description: |-
+            Начало бронирования: UTC, ISO 8601 без миллисекунд (09:00 Europe/Moscow
+            = 06:00Z).
+        end:
+          type: string
+          format: date-time
+          description: |-
+            Конец бронирования: UTC, ISO 8601 без миллисекунд; начало плюс
+            длительность типа встречи.
+        guestName:
+          type: string
+          description: Имя Гостя.
+      description: |-
+        Бронирование: занятый Гостем слот с выбранным типом встречи. Интервалы
+        двух бронирований не пересекаются, даже для разных типов встреч.
+    BookingListItem:
+      type: object
+      required:
+        - id
+        - eventTypeId
+        - eventTypeTitle
+        - start
+        - end
+        - guestName
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор бронирования; генерируется сервером.
+          readOnly: true
+        eventTypeId:
+          type: string
+          format: uuid
+          description: Идентификатор типа встречи, на который записался Гость.
+        eventTypeTitle:
+          type: string
+          description: Название типа встречи; денормализованная копия его title.
+        start:
+          type: string
+          format: date-time
+          description: |-
+            Начало бронирования: UTC, ISO 8601 без миллисекунд (09:00 Europe/Moscow
+            = 06:00Z).
+        end:
+          type: string
+          format: date-time
+          description: |-
+            Конец бронирования: UTC, ISO 8601 без миллисекунд; начало плюс
+            длительность типа встречи.
+        guestName:
+          type: string
+          description: Имя Гостя.
+      description: |-
+        Бронирование в списке владельца: данные Booking плюс денормализованный
+        заголовок типа встречи, чтобы список можно было показать одним запросом.
+    CreateBookingRequest:
+      type: object
+      required:
+        - eventTypeId
+        - start
+        - guestName
+      properties:
+        eventTypeId:
+          type: string
+          format: uuid
+          description: Идентификатор выбранного типа встречи; несуществующий — 404.
+        start:
+          type: string
+          format: date-time
+          description: |-
+            Начало бронируемого слота: UTC, ISO 8601 без миллисекунд (09:00
+            Europe/Moscow = 06:00Z).
+        guestName:
+          type: string
+          description: 'Имя Гостя: от 1 до 100 символов после обрезки пробелов.'
+      description: |-
+        Данные для создания бронирования; идентификатор и конец интервала
+        назначает сервер.
+    CreateEventTypeRequest:
+      type: object
+      required:
+        - title
+        - durationMinutes
+      properties:
+        title:
+          type: string
+          description: 'Название типа встречи: от 1 до 200 символов после обрезки пробелов.'
+        description:
+          type: string
+          description: 'Описание типа встречи: можно опустить, пустая строка допустима.'
+        durationMinutes:
+          type: integer
+          format: int32
+          description: 'Длительность встречи в минутах: целое число от 15 до 540.'
+      description: Данные для создания типа встречи; идентификатор назначает сервер.
+    EventType:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - durationMinutes
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор типа встречи; генерируется сервером.
+          readOnly: true
+        title:
+          type: string
+          description: Название типа встречи.
+        description:
+          type: string
+          description: Описание типа встречи; может быть пустым.
+        durationMinutes:
+          type: integer
+          format: int32
+          description: Длительность встречи в минутах.
+      description: Тип встречи — формат звонка, который публикует Владелец.
+    Slot:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: 'Начало слота: UTC, ISO 8601 без миллисекунд (09:00 Europe/Moscow = 06:00Z).'
+        end:
+          type: string
+          format: date-time
+          description: 'Конец слота: UTC, ISO 8601 без миллисекунд.'
+      description: 'Свободный слот: интервал рабочего дня, на который Гость может записаться.'

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreDependencies": ["@typespec/http", "@typespec/openapi", "@typespec/openapi3"],
+  "workspaces": {
+    "server": {
+      "entry": ["test/**/*.test.ts"],
+      "ignore": ["test/fixtures/**"]
+    },
+    "client": {
+      "ignore": ["src/api/**"],
+      "entry": ["src/**/*.test.{ts,tsx}"]
+    }
+  }
+}

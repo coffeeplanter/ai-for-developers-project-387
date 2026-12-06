@@ -1,0 +1,51 @@
+amends "package://github.com/jdx/hk/releases/download/v2.13.0/hk@2.13.0#/Config.pkl"
+
+// Fast checks run on every commit; the full set runs on push, in CI and via `hk check`.
+local fast = new Mapping<String, Step> {
+  ["oxfmt"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs", "**/*.json")
+    check = "npm run format:check"
+    fix = "npm run format"
+  }
+  ["oxlint"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.mjs", "**/*.cjs")
+    check = "npm run lint"
+  }
+}
+
+local all = (fast) {
+  ["typecheck"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/tsconfig*.json")
+    check = "npm run typecheck"
+  }
+  ["test"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/package.json")
+    check = "npm test --workspaces --if-present"
+  }
+  ["knip"] {
+    glob = List("**/package.json")
+    check = "npm run knip"
+  }
+  ["e2e"] {
+    glob = List("**/*.ts", "**/*.tsx", "**/package.json")
+    check = "npm run e2e"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = fast
+  }
+  ["pre-push"] {
+    steps = all
+  }
+  ["check"] {
+    steps = all
+  }
+  ["fix"] {
+    fix = true
+    steps = all
+  }
+}

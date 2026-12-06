@@ -1,0 +1,17 @@
+node_modules
+server/dist
+client/dist
+.git
+.github
+.idea
+.agents
+docs
+spec
+e2e
+test-results
+playwright-report
+mise.toml
+mise.lock
+hk.pkl
+skills-lock.json
+*.log
