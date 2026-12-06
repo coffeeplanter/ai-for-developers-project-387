@@ -41,7 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Filter passed
-        run: echo "FILTER-TEST: filter part is TRUE (job ran)"
+        run: |
+          echo "FILTER-TEST: filter part is TRUE (job ran)"
 
   needs-test:
     # Проверка нужной части выражения с needs
@@ -54,4 +55,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Needs expression passed
-        run: echo "NEEDS-TEST: full expression is TRUE (job ran)"
+        run: |
+          echo "NEEDS-TEST: full expression is TRUE (job ran)"
